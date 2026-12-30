@@ -178,7 +178,7 @@ class SettingsRepository(private val context: Context) {
             amoledDark = prefs[Keys.AMOLED_DARK] ?: false,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             selectedModel = prefs[Keys.SELECTED_MODEL] ?: "default",
-            selectedEffort = prefs[Keys.SELECTED_EFFORT] ?: "medium",
+            selectedEffort = prefs[Keys.SELECTED_EFFORT] ?: "",
             selectedMode = prefs[Keys.SELECTED_MODE] ?: "default",
             permissionPolicy = prefs[Keys.PERMISSION_POLICY] ?: "request_review",
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",

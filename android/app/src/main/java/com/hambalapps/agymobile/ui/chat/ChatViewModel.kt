@@ -153,6 +153,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var loadingSessionId: String? = null
     @Volatile
+    private var pendingModelRestoreSessionId: String? = null
+    @Volatile
     private var btwSessionId: String? = null
     @Volatile
     private var activeBtwAgentMessageId: String? = null
@@ -800,18 +802,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshOrchestratorConfig()
-            val savedModel = settingsRepo.preferencesFlow.first().selectedModel
-            if (savedModel.isNotBlank() && savedModel != "default") {
-                val modelOpt = parsed.configOptions.firstOrNull {
-                    it.isLegacyModel || it.category == "model" || it.id == "model"
-                }
-                if (modelOpt != null &&
-                    modelOpt.currentValue != savedModel &&
-                    modelOpt.options.any { it.value == savedModel }
-                ) {
-                    setConfigOption(modelOpt.id, savedModel)
-                }
-            }
+            restoreSavedModelAndEffort(parsed.sessionId, parsed.configOptions)
             refreshQuota()
             refreshSessions()
         }
@@ -2481,10 +2472,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             isStreaming = false
                         )
                     }
+                    val resolvedSid = parsed.sessionId.ifBlank { sessionId }
+                    val restoredConfigOptions = parsed.configOptions.ifEmpty { _uiState.value.configOptions }
+                    restoreSavedModelAndEffort(resolvedSid, restoredConfigOptions)
                     refreshQuota()
                     refreshSessions()
                     refreshOrchestratorConfig()
-                    val resolvedSid = parsed.sessionId.ifBlank { sessionId }
                     settingsRepo.setLastSessionId(resolvedSid)
                     snapshotCurrentForegroundSession()
                     publishActiveChatTabs()
@@ -2539,92 +2532,173 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setConfigOption(configId: String, value: String) {
         val sessionId = _uiState.value.sessionId ?: return
-        val currentOpt = _uiState.value.configOptions.firstOrNull { it.id == configId }
-
         viewModelScope.launch {
             runCatching {
-                when {
-                    currentOpt?.isLegacyMode == true -> {
-                        acpRequest(
-                            method = "session/set_mode",
-                            params = buildJsonObject {
-                                put("sessionId", sessionId)
-                                put("modeId", value)
-                            }
-                        )
-                        _uiState.update { state ->
-                            state.copy(
-                                configOptions = state.configOptions.map {
-                                    if (it.id == configId) it.copy(currentValue = value) else it
-                                }
-                            )
-                        }
-                    }
-                    currentOpt?.isLegacyModel == true -> {
-                        acpRequest(
-                            method = "session/set_model",
-                            params = buildJsonObject {
-                                put("sessionId", sessionId)
-                                put("modelId", value)
-                            }
-                        )
-                        settingsRepo.setSelectedModel(value)
-                        _uiState.update { state ->
-                            state.copy(
-                                configOptions = state.configOptions.map {
-                                    if (it.id == configId) it.copy(currentValue = value) else it
-                                }
-                            )
-                        }
-                    }
-                    else -> {
-                        val resp = acpRequest(
-                            method = "session/set_config_option",
-                            params = buildJsonObject {
-                                put("sessionId", sessionId)
-                                put("configId", configId)
-                                put("value", value)
-                            }
-                        )
-                        val isModelOption = currentOpt?.category == "model" || configId == "model"
-                        if (isModelOption) {
-                            settingsRepo.setSelectedModel(value)
-                        }
-                        val updated = AcpParser.parseConfigOptionsArray(resp.jsonObject["configOptions"])
-                        _uiState.update { state ->
-                            state.copy(
-                                configOptions = if (updated.isNotEmpty()) {
-                                    updated
-                                } else {
-                                    state.configOptions.map {
-                                        if (it.id == configId) it.copy(currentValue = value) else it
-                                    }
-                                }
-                            )
-                        }
-                        if (isModelOption && OrchestratorModels.isOrchestratorModel(value)) {
-                            val curConfig = _uiState.value.orchestratorConfig
-                            if (curConfig.plannerModelId.isNotBlank()) {
-                                val (curPlannerFamily, curPlannerEffort) =
-                                    OrchestratorModels.splitModelAndEffort(curConfig.plannerModelId)
-                                val targetPlannerFamily = OrchestratorModels.defaultPlannerFamilyFor(value)
-                                if (!curPlannerFamily.equals(targetPlannerFamily, ignoreCase = true)) {
-                                    val efforts = OrchestratorModels.effortsForFamily(
-                                        targetPlannerFamily,
-                                        _uiState.value.availableModelIds
-                                    )
-                                    val clamped = OrchestratorModels.clampEffort(curPlannerEffort, efforts)
-                                    val nextExecutor = curConfig.executorModelId.ifBlank {
-                                        "${OrchestratorModels.defaultExecutorFamily()}-high"
-                                    }
-                                    updateOrchestratorConfig("$targetPlannerFamily-$clamped", nextExecutor)
-                                }
-                            }
-                        }
-                    }
-                }
+                applyConfigOptionInternal(
+                    sessionId = sessionId,
+                    configId = configId,
+                    value = value,
+                    persistPreference = true
+                )
             }.onFailure { err ->
                 _uiState.update { it.copy(statusBanner = "Could not update option: ${err.message}") }
+            }
+        }
+    }
+
+    private suspend fun applyConfigOptionInternal(
+        sessionId: String,
+        configId: String,
+        value: String,
+        persistPreference: Boolean,
+        knownOption: AcpConfigOption? = null
+    ): List<AcpConfigOption> {
+        val currentOpt = knownOption ?: _uiState.value.configOptions.firstOrNull { it.id == configId }
+        val isModelOption = currentOpt?.isModelOption() == true || configId == "model"
+        val isThoughtOption = currentOpt?.isThoughtOption() == true ||
+            configId.contains("thought", ignoreCase = true) ||
+            configId.contains("effort", ignoreCase = true)
+
+        val nextOptions: List<AcpConfigOption> = when {
+            currentOpt?.isLegacyMode == true -> {
+                acpRequest(
+                    method = "session/set_mode",
+                    params = buildJsonObject {
+                        put("sessionId", sessionId)
+                        put("modeId", value)
+                    }
+                )
+                _uiState.value.configOptions.map {
+                    if (it.id == configId) it.copy(currentValue = value) else it
+                }
+            }
+            currentOpt?.isLegacyModel == true -> {
+                acpRequest(
+                    method = "session/set_model",
+                    params = buildJsonObject {
+                        put("sessionId", sessionId)
+                        put("modelId", value)
+                    }
+                )
+                if (persistPreference) {
+                    settingsRepo.setSelectedModel(value)
+                }
+                _uiState.value.configOptions.map {
+                    if (it.id == configId) it.copy(currentValue = value) else it
+                }
+            }
+            else -> {
+                val resp = acpRequest(
+                    method = "session/set_config_option",
+                    params = buildJsonObject {
+                        put("sessionId", sessionId)
+                        put("configId", configId)
+                        put("value", value)
+                    }
+                )
+                if (persistPreference) {
+                    if (isModelOption) {
+                        settingsRepo.setSelectedModel(value)
+                    }
+                    if (isThoughtOption) {
+                        settingsRepo.setSelectedEffort(value)
+                    }
+                }
+                val updated = AcpParser.parseConfigOptionsArray(resp.jsonObject["configOptions"])
+                updated.ifEmpty {
+                    _uiState.value.configOptions.map {
+                        if (it.id == configId) it.copy(currentValue = value) else it
+                    }
+                }
+            }
+        }
+
+        _uiState.update { state ->
+            if (state.sessionId == sessionId) {
+                state.copy(configOptions = nextOptions)
+            } else {
+                state
+            }
+        }
+
+        if (persistPreference && isModelOption && OrchestratorModels.isOrchestratorModel(value)) {
+            val curConfig = _uiState.value.orchestratorConfig
+            if (curConfig.plannerModelId.isNotBlank()) {
+                val (curPlannerFamily, curPlannerEffort) =
+                    OrchestratorModels.splitModelAndEffort(curConfig.plannerModelId)
+                val targetPlannerFamily = OrchestratorModels.defaultPlannerFamilyFor(value)
+                if (!curPlannerFamily.equals(targetPlannerFamily, ignoreCase = true)) {
+                    val efforts = OrchestratorModels.effortsForFamily(
+                        targetPlannerFamily,
+                        _uiState.value.availableModelIds
+                    )
+                    val clamped = OrchestratorModels.clampEffort(curPlannerEffort, efforts)
+                    val nextExecutor = curConfig.executorModelId.ifBlank {
+                        "${OrchestratorModels.defaultExecutorFamily()}-high"
+                    }
+                    updateOrchestratorConfig("$targetPlannerFamily-$clamped", nextExecutor)
+                }
+            }
+        }
+
+        return nextOptions
+    }
+
+    private suspend fun restoreSavedModelAndEffort(
+        sessionId: String,
+        initialConfigOptions: List<AcpConfigOption>
+    ) {
+        val prefs = settingsRepo.preferencesFlow.first()
+        val savedModel = prefs.selectedModel.trim()
+        val savedEffort = prefs.selectedEffort.trim()
+        val hasSavedModel = savedModel.isNotBlank() && savedModel != "default"
+        val hasSavedEffort = savedEffort.isNotBlank()
+        if (!hasSavedModel && !hasSavedEffort) {
+            pendingModelRestoreSessionId = null
+            return
+        }
+
+        val modelOpt = initialConfigOptions.firstOrNull { it.isModelOption() }
+        if (modelOpt == null) {
+            pendingModelRestoreSessionId = sessionId
+            return
+        }
+        pendingModelRestoreSessionId = null
+
+        var currentOptions = initialConfigOptions
+        if (hasSavedModel) {
+            val matchedModel = modelOpt.findMatchingChoiceValue(savedModel)
+            if (matchedModel != null && modelOpt.currentValue != matchedModel) {
+                val updated = runCatching {
+                    applyConfigOptionInternal(
+                        sessionId = sessionId,
+                        configId = modelOpt.id,
+                        value = matchedModel,
+                        persistPreference = false,
+                        knownOption = modelOpt
+                    )
+                }.getOrNull()
+                if (!updated.isNullOrEmpty()) {
+                    currentOptions = updated
+                } else if (_uiState.value.sessionId == sessionId) {
+                    currentOptions = _uiState.value.configOptions
+                }
+            }
+        }
+
+        if (hasSavedEffort) {
+            val thoughtOpt = currentOptions.firstOrNull { it.isThoughtOption() }
+            val matchedEffort = thoughtOpt?.findMatchingChoiceValue(savedEffort)
+            if (thoughtOpt != null && matchedEffort != null && thoughtOpt.currentValue != matchedEffort) {
+                runCatching {
+                    applyConfigOptionInternal(
+                        sessionId = sessionId,
+                        configId = thoughtOpt.id,
+                        value = matchedEffort,
+                        persistPreference = false,
+                        knownOption = thoughtOpt
+                    )
+                }
             }
         }
     }
@@ -4260,6 +4334,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             is AcpSessionEvent.ConfigOptionsUpdate -> {
                 _uiState.update { it.copy(configOptions = event.configOptions) }
+                val pendingSid = pendingModelRestoreSessionId
+                if (pendingSid != null &&
+                    (event.sessionId == pendingSid || _uiState.value.sessionId == pendingSid) &&
+                    event.configOptions.any { it.isModelOption() }
+                ) {
+                    pendingModelRestoreSessionId = null
+                    viewModelScope.launch {
+                        restoreSavedModelAndEffort(pendingSid, event.configOptions)
+                    }
+                }
             }
             is AcpSessionEvent.AvailableCommandsUpdate -> {
                 val mapped = event.commands.map { c ->

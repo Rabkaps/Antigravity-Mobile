@@ -455,4 +455,59 @@ class AcpModelsTest {
         assertEquals("gemini-4-hydrogen", state.activeOrchestratorExecutorFamily)
         assertEquals("medium", state.activeOrchestratorExecutorEffort)
     }
+
+    @Test
+    fun configOptionHelpers_classifyAndMatchChoices() {
+        val modelOpt = AcpConfigOption(
+            id = "model",
+            name = "Model",
+            category = "model",
+            currentValue = "gemini-4-hydrogen",
+            options = listOf(
+                AcpConfigChoice("gemini-4-neon", "Gemini 4 Neon"),
+                AcpConfigChoice("gemini-4-hydrogen", "Gemini 4 Hydrogen")
+            )
+        )
+        val legacyModelOpt = AcpConfigOption(
+            id = "__legacy_model__",
+            name = "Model",
+            isLegacyModel = true,
+            options = listOf(AcpConfigChoice("claude-sonnet-5", "Claude Sonnet 5"))
+        )
+        val thoughtOpt = AcpConfigOption(
+            id = "thought_level",
+            name = "Thinking Level",
+            category = "thought_level",
+            options = listOf(
+                AcpConfigChoice("low", "Low"),
+                AcpConfigChoice("high", "High")
+            )
+        )
+        val effortOpt = AcpConfigOption(
+            id = "reasoning_effort",
+            name = "Effort",
+            options = listOf(AcpConfigChoice("medium", "Medium"))
+        )
+        val modeOpt = AcpConfigOption(
+            id = "mode",
+            name = "Mode",
+            category = "mode",
+            options = listOf(AcpConfigChoice("auto", "Auto"))
+        )
+
+        assertTrue(modelOpt.isModelOption())
+        assertTrue(legacyModelOpt.isModelOption())
+        assertFalse(thoughtOpt.isModelOption())
+        assertFalse(modeOpt.isModelOption())
+
+        assertTrue(thoughtOpt.isThoughtOption())
+        assertTrue(effortOpt.isThoughtOption())
+        assertFalse(modelOpt.isThoughtOption())
+        assertFalse(modeOpt.isThoughtOption())
+
+        assertEquals("gemini-4-neon", modelOpt.findMatchingChoiceValue("gemini-4-neon"))
+        assertEquals("gemini-4-neon", modelOpt.findMatchingChoiceValue("  GEMINI-4-NEON  "))
+        assertNull(modelOpt.findMatchingChoiceValue("unknown-model"))
+        assertNull(modelOpt.findMatchingChoiceValue("   "))
+    }
 }

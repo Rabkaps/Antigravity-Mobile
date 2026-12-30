@@ -95,6 +95,21 @@ data class AcpConfigOption(
     fun currentDisplayLabel(): String =
         options.firstOrNull { it.value == currentValue }?.name
             ?: currentValue.ifBlank { "Default" }
+
+    fun isModelOption(): Boolean =
+        isLegacyModel || category == "model" || id == "model"
+
+    fun isThoughtOption(): Boolean =
+        category == "thought_level" ||
+            id.contains("thought", ignoreCase = true) ||
+            id.contains("effort", ignoreCase = true)
+
+    fun findMatchingChoiceValue(targetValue: String): String? {
+        val trimmed = targetValue.trim()
+        if (trimmed.isEmpty()) return null
+        return options.firstOrNull { it.value == trimmed }?.value
+            ?: options.firstOrNull { it.value.equals(trimmed, ignoreCase = true) }?.value
+    }
 }
 
 data class AcpSessionSetupResult(
