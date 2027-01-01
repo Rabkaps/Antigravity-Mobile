@@ -92,6 +92,7 @@ class ArtemisAccessibilityService : AccessibilityService() {
         _isConnected.value = true
         annotationOverlay = ScreenAnnotationOverlay(this).also { it.attach() }
         hudController = FloatingHudController(this).also { it.attach() }
+        ArtemisQuickSettingsTileService.requestTileSync(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -122,6 +123,7 @@ class ArtemisAccessibilityService : AccessibilityService() {
             instance = null
             _isConnected.value = false
         }
+        ArtemisQuickSettingsTileService.requestTileSync(this)
         return super.onUnbind(intent)
     }
 
@@ -135,6 +137,7 @@ class ArtemisAccessibilityService : AccessibilityService() {
             instance = null
             _isConnected.value = false
         }
+        ArtemisQuickSettingsTileService.requestTileSync(this)
         super.onDestroy()
     }
 

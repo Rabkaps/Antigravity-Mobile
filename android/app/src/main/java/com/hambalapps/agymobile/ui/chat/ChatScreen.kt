@@ -158,8 +158,10 @@ import com.hambalapps.agymobile.ui.sheets.FilePreviewSheet
 import com.hambalapps.agymobile.ui.sheets.ModeAndModelSheet
 import com.hambalapps.agymobile.ui.sheets.OverlayControlSheet
 import com.hambalapps.agymobile.ui.sheets.SessionsDrawerContent
+import com.hambalapps.agymobile.ui.sheets.ShareTargetSheet
 import com.hambalapps.agymobile.ui.sheets.TasksDrawerContent
 import com.hambalapps.agymobile.ui.sheets.TerminalSheet
+import com.hambalapps.agymobile.ui.sheets.UpdateDialog
 import com.hambalapps.agymobile.ui.theme.LocalReducedMotion
 import com.hambalapps.agymobile.ui.theme.M3ExpressiveMotion
 import com.hambalapps.agymobile.ui.theme.M3ExpressiveShape
@@ -481,6 +483,12 @@ fun ChatScreen(
                             },
                             icon = { Icon(Icons.Rounded.Forum, contentDescription = "BTW side chat") },
                             label = { Text("BTW") }
+                        )
+                        NavigationRailItem(
+                            selected = state.activeSheet == ActiveSheet.OVERLAY_HUD,
+                            onClick = { viewModel.openSheet(ActiveSheet.OVERLAY_HUD) },
+                            icon = { Icon(Icons.Rounded.Layers, contentDescription = "ARTEMIS Phone Control") },
+                            label = { Text("ARTEMIS") }
                         )
                         NavigationRailItem(
                             selected = state.activeSheet == ActiveSheet.SETTINGS,
@@ -827,6 +835,10 @@ fun ChatScreen(
             onToggleNotifyPermissionAndInput = viewModel::setNotifyPermissionAndInput,
             onToggleNotifyOnDone = viewModel::setNotifyOnDone,
             onToggleNotifyOnlyInBackground = viewModel::setNotifyOnlyInBackground,
+            appUpdate = state.appUpdate,
+            onCheckForUpdates = { viewModel.checkForAppUpdate(manual = true) },
+            onOpenUpdateDialog = viewModel::openUpdateDialog,
+            onToggleIncludePrereleases = viewModel::setIncludePrereleaseUpdates,
             onOpenAbout = { viewModel.openSheet(ActiveSheet.ABOUT) },
             isDesktop = isDesktopDialogs,
             onDismiss = viewModel::closeSheet
@@ -877,10 +889,41 @@ fun ChatScreen(
         ActiveSheet.ABOUT -> AboutSheet(
             state = state,
             onOpenUrl = { url -> viewModel.openUrlInBrowser(url, force = true) },
+            onCheckForUpdates = { viewModel.checkForAppUpdate(manual = true) },
+            updateStatusText = state.appUpdate.statusMessage,
+            isCheckingUpdate = state.appUpdate.isChecking,
             isDesktop = isDesktopDialogs,
             onDismiss = viewModel::closeSheet
         )
         ActiveSheet.NONE -> Unit
+    }
+
+    state.pendingShare?.let { sharePayload ->
+        val currentTabTitle = state.activeChatTabs.firstOrNull { it.isCurrent }?.title
+            ?: state.savedSessions.firstOrNull { it.id == state.sessionId }?.title
+        ShareTargetSheet(
+            payload = sharePayload,
+            currentChatTitle = currentTabTitle,
+            activeChatTabs = state.activeChatTabs,
+            recentSessions = state.filteredSessionsForActiveWorkspace,
+            isDesktop = isDesktopDialogs,
+            onSendToCurrentChat = viewModel::applyShareToCurrentChat,
+            onSendToNewChat = viewModel::applyShareToNewChat,
+            onSendToLiveSession = viewModel::applyShareToLiveSession,
+            onSendToSavedSession = viewModel::applyShareToSavedSession,
+            onDismiss = viewModel::dismissPendingShare
+        )
+    }
+
+    if (state.appUpdate.showDialog && state.appUpdate.availableRelease != null) {
+        UpdateDialog(
+            updateState = state.appUpdate,
+            isDesktop = isDesktopDialogs,
+            onDownloadAndInstall = viewModel::downloadAndInstallAppUpdate,
+            onRetryInstall = viewModel::retryInstallDownloadedApk,
+            onSkipVersion = viewModel::skipAppUpdateVersion,
+            onDismiss = viewModel::dismissUpdateDialog
+        )
     }
 
     if (state.preferences != null && !state.preferences.hasSeenWelcomeNotice) {

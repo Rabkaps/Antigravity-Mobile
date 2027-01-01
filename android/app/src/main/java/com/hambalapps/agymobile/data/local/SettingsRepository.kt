@@ -6,9 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.hambalapps.agymobile.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -83,7 +85,10 @@ data class AppPreferences(
     val overlayFastSession: Boolean = true,
     val overlayAppMemory: Boolean = true,
     val overlayStepLoop: Boolean = false,
-    val hasSeenWelcomeNotice: Boolean = false
+    val hasSeenWelcomeNotice: Boolean = false,
+    val includePrereleaseUpdates: Boolean = BuildConfig.VERSION_NAME.contains("-"),
+    val lastUpdateCheckMs: Long = 0L,
+    val skippedUpdateTag: String = ""
 ) {
     val activeProfile: ConnectionProfile
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
@@ -125,6 +130,9 @@ class SettingsRepository(private val context: Context) {
         val OVERLAY_APP_MEMORY = booleanPreferencesKey("overlay_app_memory")
         val OVERLAY_STEP_LOOP = booleanPreferencesKey("overlay_step_loop")
         val HAS_SEEN_WELCOME_NOTICE = booleanPreferencesKey("has_seen_welcome_notice")
+        val INCLUDE_PRERELEASE_UPDATES = booleanPreferencesKey("include_prerelease_updates")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
     }
 
     private val standaloneDefaultCwd = "${context.filesDir.absolutePath}/engine/home"
@@ -201,7 +209,11 @@ class SettingsRepository(private val context: Context) {
             overlayFastSession = prefs[Keys.OVERLAY_FAST_SESSION] ?: true,
             overlayAppMemory = prefs[Keys.OVERLAY_APP_MEMORY] ?: true,
             overlayStepLoop = prefs[Keys.OVERLAY_STEP_LOOP] ?: false,
-            hasSeenWelcomeNotice = prefs[Keys.HAS_SEEN_WELCOME_NOTICE] ?: false
+            hasSeenWelcomeNotice = prefs[Keys.HAS_SEEN_WELCOME_NOTICE] ?: false,
+            includePrereleaseUpdates = prefs[Keys.INCLUDE_PRERELEASE_UPDATES]
+                ?: BuildConfig.VERSION_NAME.contains("-"),
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG] ?: ""
         )
     }
 
@@ -390,5 +402,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setHasSeenWelcomeNotice(seen: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.HAS_SEEN_WELCOME_NOTICE] = seen }
+    }
+
+    suspend fun setIncludePrereleaseUpdates(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.INCLUDE_PRERELEASE_UPDATES] = enabled }
+    }
+
+    suspend fun setLastUpdateCheckMs(epochMs: Long) {
+        context.dataStore.edit { prefs -> prefs[Keys.LAST_UPDATE_CHECK_MS] = epochMs }
+    }
+
+    suspend fun setSkippedUpdateTag(tag: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.SKIPPED_UPDATE_TAG] = tag.trim() }
     }
 }

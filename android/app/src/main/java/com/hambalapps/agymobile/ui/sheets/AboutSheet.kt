@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,9 @@ import kotlinx.coroutines.delay
 fun AboutSheet(
     state: ChatUiState,
     onOpenUrl: (String) -> Unit,
+    onCheckForUpdates: () -> Unit = {},
+    updateStatusText: String? = null,
+    isCheckingUpdate: Boolean = false,
     isDesktop: Boolean = false,
     onDismiss: () -> Unit
 ) {
@@ -195,6 +199,32 @@ fun AboutSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+
+                    FilledTonalButton(
+                        onClick = onCheckForUpdates,
+                        enabled = !isCheckingUpdate,
+                        shape = M3ExpressiveShape.Full,
+                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isCheckingUpdate) "Checking…" else "Check for Updates",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                    if (!updateStatusText.isNullOrBlank()) {
+                        Text(
+                            text = updateStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
 
@@ -359,20 +389,20 @@ fun AboutSheet(
                     AboutLinkRow(
                         icon = Icons.Rounded.Code,
                         title = "GitHub Repository",
-                        subtitle = "Rabkaps/Anigravity-Mobile",
-                        onClick = { onOpenUrl("https://github.com/Rabkaps/Anigravity-Mobile") }
+                        subtitle = "Rabkaps/Antigravity-Mobile",
+                        onClick = { onOpenUrl("https://github.com/Rabkaps/Antigravity-Mobile") }
                     )
                     AboutLinkRow(
                         icon = Icons.Rounded.NewReleases,
                         title = "Releases & Changelog",
                         subtitle = "View latest builds and release notes",
-                        onClick = { onOpenUrl("https://github.com/Rabkaps/Anigravity-Mobile/releases") }
+                        onClick = { onOpenUrl("https://github.com/Rabkaps/Antigravity-Mobile/releases") }
                     )
                     AboutLinkRow(
                         icon = Icons.Rounded.BugReport,
                         title = "Report an Issue",
                         subtitle = "Bugs, feature requests, and feedback",
-                        onClick = { onOpenUrl("https://github.com/Rabkaps/Anigravity-Mobile/issues") }
+                        onClick = { onOpenUrl("https://github.com/Rabkaps/Antigravity-Mobile/issues") }
                     )
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -44,6 +45,7 @@ import com.hambalapps.agymobile.BuildConfig
 import com.hambalapps.agymobile.data.engine.AgentForegroundService
 import com.hambalapps.agymobile.data.local.AppPreferences
 import com.hambalapps.agymobile.data.local.ConnectionProfile
+import com.hambalapps.agymobile.ui.chat.AppUpdateUiState
 import com.hambalapps.agymobile.ui.components.ConnectedButtonGroup
 import com.hambalapps.agymobile.ui.components.ExpressiveLoadingIndicator
 import com.hambalapps.agymobile.ui.desktop.AdaptiveSheetContainer
@@ -78,6 +80,10 @@ fun ConnectionSettingsSheet(
     onToggleNotifyPermissionAndInput: (Boolean) -> Unit = {},
     onToggleNotifyOnDone: (Boolean) -> Unit = {},
     onToggleNotifyOnlyInBackground: (Boolean) -> Unit = {},
+    appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
+    onToggleIncludePrereleases: (Boolean) -> Unit = {},
     onOpenAbout: () -> Unit = {},
     isDesktop: Boolean = false,
     onDismiss: () -> Unit
@@ -609,6 +615,95 @@ fun ConnectionSettingsSheet(
             }
 
             HorizontalDivider()
+
+            // App Updates Card
+            Surface(
+                shape = M3ExpressiveShape.Large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "App Updates",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = appUpdate.statusMessage
+                                    ?: "Installed: v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (appUpdate.availableRelease != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Include beta / pre-releases",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = preferences?.includePrereleaseUpdates
+                                ?: BuildConfig.VERSION_NAME.contains("-"),
+                            onCheckedChange = onToggleIncludePrereleases
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = !appUpdate.isChecking,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp),
+                            shape = M3ExpressiveShape.Full
+                        ) {
+                            Text(if (appUpdate.isChecking) "Checking…" else "Check for Updates")
+                        }
+                        if (appUpdate.availableRelease != null) {
+                            Button(
+                                onClick = onOpenUpdateDialog,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 44.dp),
+                                shape = M3ExpressiveShape.Full
+                            ) {
+                                Text("View Update")
+                            }
+                        }
+                    }
+                }
+            }
 
             Surface(
                 onClick = onOpenAbout,

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
@@ -194,6 +195,10 @@ fun DesktopWorkspaceLayout(
                         viewModel.updateComposerText("/")
                         true
                     }
+                    mod && event.isShiftPressed && event.key == Key.A -> {
+                        viewModel.openSheet(ActiveSheet.OVERLAY_HUD)
+                        true
+                    }
                     else -> false
                 }
             }
@@ -276,6 +281,7 @@ fun DesktopWorkspaceLayout(
                 onCloseLiveSession = viewModel::closeLiveSession,
                 onNewChat = viewModel::startFreshChat,
                 onOpenModeSheet = { viewModel.openSheet(ActiveSheet.MODE_MODEL) },
+                onOpenOverlayHud = { viewModel.openSheet(ActiveSheet.OVERLAY_HUD) },
                 onToggleTerminalDock = onToggleTerminalDock,
                 onToggleInspector = {
                     if (inspectorOpen) onCloseInspector()
@@ -681,6 +687,7 @@ private fun DesktopTopBar(
     onCloseLiveSession: (String) -> Unit,
     onNewChat: () -> Unit,
     onOpenModeSheet: () -> Unit,
+    onOpenOverlayHud: () -> Unit,
     onToggleTerminalDock: () -> Unit,
     onToggleInspector: () -> Unit,
     onOpenMcpSheet: () -> Unit,
@@ -818,6 +825,40 @@ private fun DesktopTopBar(
             }
 
             // Quick dock toggles
+            Box {
+                IconButton(
+                    onClick = onOpenOverlayHud,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = "ARTEMIS Phone Control (Ctrl+Shift+A)",
+                        tint = when {
+                            state.overlayHudVisible && state.overlayPausedByUser -> MaterialTheme.colorScheme.error
+                            state.overlayHudVisible -> MaterialTheme.colorScheme.tertiary
+                            state.activeSheet == ActiveSheet.OVERLAY_HUD -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                if (state.overlayHudVisible) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.overlayPausedByUser) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                }
+                            )
+                    )
+                }
+            }
+
             IconButton(
                 onClick = onToggleTerminalDock,
                 modifier = Modifier.size(38.dp)

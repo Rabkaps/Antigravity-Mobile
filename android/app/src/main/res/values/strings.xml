@@ -3,4 +3,13 @@
     <string name="app_name">Antigravity</string>
     <string name="artemis_accessibility_label">Antigravity ARTEMIS Control</string>
     <string name="artemis_accessibility_description">Enables rootless on-device UI inspection, Set-of-Mark screenshots, semantic tapping, and Unicode text input for Antigravity.</string>
+    <string name="shortcut_phone_control_short">Phone Control</string>
+    <string name="shortcut_phone_control_long">Launch ARTEMIS Phone Control</string>
+    <string name="shortcut_new_chat_short">New Chat</string>
+    <string name="shortcut_new_chat_long">Start a new chat</string>
+    <string name="shortcut_voice_short">Voice Prompt</string>
+    <string name="shortcut_voice_long">Speak a prompt</string>
+    <string name="shortcut_terminal_short">Terminal</string>
+    <string name="shortcut_terminal_long">Open built-in terminal</string>
+    <string name="qs_tile_phone_control_label">Phone Control</string>
 </resources>

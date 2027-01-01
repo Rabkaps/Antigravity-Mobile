@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="launch_phone_control"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_phone_control"
+        android:shortcutShortLabel="@string/shortcut_phone_control_short"
+        android:shortcutLongLabel="@string/shortcut_phone_control_long">
+        <intent
+            android:action="com.hambalapps.agymobile.action.LAUNCH_PHONE_CONTROL"
+            android:targetPackage="com.hambalapps.agymobile"
+            android:targetClass="com.hambalapps.agymobile.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_chat"
+        android:shortcutShortLabel="@string/shortcut_new_chat_short"
+        android:shortcutLongLabel="@string/shortcut_new_chat_long">
+        <intent
+            android:action="com.hambalapps.agymobile.action.NEW_CHAT"
+            android:targetPackage="com.hambalapps.agymobile"
+            android:targetClass="com.hambalapps.agymobile.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice_prompt"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_voice"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="com.hambalapps.agymobile.action.VOICE_PROMPT"
+            android:targetPackage="com.hambalapps.agymobile"
+            android:targetClass="com.hambalapps.agymobile.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_terminal"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_terminal"
+        android:shortcutShortLabel="@string/shortcut_terminal_short"
+        android:shortcutLongLabel="@string/shortcut_terminal_long">
+        <intent
+            android:action="com.hambalapps.agymobile.action.OPEN_TERMINAL"
+            android:targetPackage="com.hambalapps.agymobile"
+            android:targetClass="com.hambalapps.agymobile.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -14,6 +14,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import android.speech.RecognizerIntent
 import android.util.Base64
 import android.widget.Toast
@@ -38,16 +39,21 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hambalapps.agymobile.data.engine.AgentForegroundService
+import com.hambalapps.agymobile.data.engine.ArtemisAccessibilityService
+import com.hambalapps.agymobile.data.engine.ArtemisQuickSettingsTileService
 import com.hambalapps.agymobile.data.engine.OverlayControlBus
 import com.hambalapps.agymobile.data.engine.OverlayThemeColors
+import com.hambalapps.agymobile.ui.chat.ActiveSheet
 import com.hambalapps.agymobile.ui.chat.ChatScreen
 import com.hambalapps.agymobile.ui.chat.ChatViewModel
 import com.hambalapps.agymobile.ui.chat.PendingAttachmentUi
+import com.hambalapps.agymobile.ui.chat.PendingSharePayload
 import com.hambalapps.agymobile.ui.theme.AgyExpressiveTheme
 import com.hambalapps.agymobile.ui.theme.AppThemeMode
 import com.hambalapps.agymobile.ui.theme.getLastKnownCoarseLocation
@@ -62,20 +68,40 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val pendingNotificationSessionId = mutableStateOf<String?>(null)
+    private val pendingQuickAction = mutableStateOf<String?>(null)
+    private val pendingShareIntent = mutableStateOf<Intent?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        captureIncomingIntent(intent)
+    }
+
+    private fun captureIncomingIntent(intent: Intent?) {
+        if (intent == null) return
         intent.getStringExtra(AgentForegroundService.EXTRA_SESSION_ID)?.let { sid ->
             pendingNotificationSessionId.value = sid
+        }
+        when (intent.action) {
+            ACTION_LAUNCH_PHONE_CONTROL,
+            ACTION_NEW_CHAT,
+            ACTION_VOICE_PROMPT,
+            ACTION_OPEN_TERMINAL,
+            ACTION_OPEN_OVERLAY_CONTROLS,
+            TileService.ACTION_QS_TILE_PREFERENCES -> {
+                pendingQuickAction.value = intent.action
+            }
+            Intent.ACTION_SEND,
+            Intent.ACTION_SEND_MULTIPLE -> {
+                pendingShareIntent.value = Intent(intent)
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingNotificationSessionId.value =
-            intent?.getStringExtra(AgentForegroundService.EXTRA_SESSION_ID)
+        captureIncomingIntent(intent)
 
         setContent {
             val chatViewModel: ChatViewModel = viewModel()
@@ -297,6 +323,60 @@ class MainActivity : ComponentActivity() {
                 if (!tappedSessionId.isNullOrBlank()) {
                     chatViewModel.handleNotificationTap(tappedSessionId)
                     pendingNotificationSessionId.value = null
+                }
+            }
+
+            val incomingQuickAction = pendingQuickAction.value
+            LaunchedEffect(incomingQuickAction, chatViewModel) {
+                if (!incomingQuickAction.isNullOrBlank()) {
+                    pendingQuickAction.value = null
+                    intent?.action = Intent.ACTION_MAIN
+                    when (incomingQuickAction) {
+                        ACTION_LAUNCH_PHONE_CONTROL -> {
+                            if (ArtemisAccessibilityService.isConnected.value) {
+                                OverlayControlBus.showHud(caption = "Ready", expanded = false)
+                                ArtemisQuickSettingsTileService.requestTileSync(this@MainActivity)
+                                moveTaskToBack(true)
+                            } else {
+                                chatViewModel.openSheet(ActiveSheet.OVERLAY_HUD)
+                            }
+                        }
+                        ACTION_NEW_CHAT -> chatViewModel.startFreshChat()
+                        ACTION_VOICE_PROMPT -> launchVoiceDictation()
+                        ACTION_OPEN_TERMINAL -> chatViewModel.openTerminalSheet()
+                        ACTION_OPEN_OVERLAY_CONTROLS,
+                        TileService.ACTION_QS_TILE_PREFERENCES -> {
+                            chatViewModel.openSheet(ActiveSheet.OVERLAY_HUD)
+                        }
+                    }
+                }
+            }
+
+            val incomingShare = pendingShareIntent.value
+            LaunchedEffect(incomingShare, chatViewModel) {
+                if (incomingShare != null) {
+                    pendingShareIntent.value = null
+                    intent?.action = Intent.ACTION_MAIN
+                    val sharedText = incomingShare.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    val sharedSubject = incomingShare.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+                    val streamUris = extractShareUris(incomingShare)
+                    val stagedAttachments = if (streamUris.isNotEmpty()) {
+                        buildAttachmentsFromUris(
+                            uris = streamUris,
+                            forceImage = incomingShare.type?.startsWith("image/") == true,
+                            stagingRoot = File(chatViewModel.engineManager.homeDir, ".agy-attachments")
+                        )
+                    } else {
+                        emptyList()
+                    }
+                    val payload = PendingSharePayload(
+                        text = sharedText,
+                        subject = sharedSubject,
+                        attachments = stagedAttachments
+                    )
+                    if (payload.hasContent) {
+                        chatViewModel.receiveSharedContent(payload)
+                    }
                 }
             }
 
@@ -542,7 +622,28 @@ class MainActivity : ComponentActivity() {
         return candidate?.takeIf { File(it).isDirectory }
     }
 
+    private fun extractShareUris(intent: Intent): List<Uri> {
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?.let { uris.add(it) }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?.let { uris.addAll(it) }
+            }
+        }
+        return uris.distinct()
+    }
+
     companion object {
+        const val ACTION_LAUNCH_PHONE_CONTROL = "com.hambalapps.agymobile.action.LAUNCH_PHONE_CONTROL"
+        const val ACTION_NEW_CHAT = "com.hambalapps.agymobile.action.NEW_CHAT"
+        const val ACTION_VOICE_PROMPT = "com.hambalapps.agymobile.action.VOICE_PROMPT"
+        const val ACTION_OPEN_TERMINAL = "com.hambalapps.agymobile.action.OPEN_TERMINAL"
+        const val ACTION_OPEN_OVERLAY_CONTROLS = "com.hambalapps.agymobile.action.OPEN_OVERLAY_CONTROLS"
+
         @Volatile
         private var hasPromptedAllFilesAccess = false
 

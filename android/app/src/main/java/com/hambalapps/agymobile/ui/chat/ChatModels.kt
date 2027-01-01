@@ -12,6 +12,7 @@ import com.hambalapps.agymobile.data.acp.ModelQuotaInfo
 import com.hambalapps.agymobile.data.acp.QuotaBucketInfo
 import com.hambalapps.agymobile.data.acp.QuotaSummaryResponse
 import com.hambalapps.agymobile.data.acp.SessionSummary
+import com.hambalapps.agymobile.data.engine.AppReleaseInfo
 import com.hambalapps.agymobile.data.engine.GoogleLoginState
 import com.hambalapps.agymobile.data.engine.InstalledPluginInfo
 import com.hambalapps.agymobile.data.engine.MarketplaceCatalogItem
@@ -60,6 +61,26 @@ data class PendingAttachmentUi(
     val base64Data: String? = null,
     val textContent: String? = null,
     val sizeBytes: Long = 0L
+)
+
+data class PendingSharePayload(
+    val text: String = "",
+    val subject: String = "",
+    val attachments: List<PendingAttachmentUi> = emptyList()
+) {
+    val hasContent: Boolean
+        get() = text.isNotBlank() || subject.isNotBlank() || attachments.isNotEmpty()
+}
+
+data class AppUpdateUiState(
+    val isChecking: Boolean = false,
+    val availableRelease: AppReleaseInfo? = null,
+    val showDialog: Boolean = false,
+    val downloadProgress: Float? = null,
+    val downloadedApkPath: String? = null,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val needsInstallPermission: Boolean = false
 )
 
 data class ChatMessageUi(
@@ -313,7 +334,9 @@ data class ChatUiState(
     val rightDrawerTab: RightDrawerTab = RightDrawerTab.TASKS,
     val activeChatTabs: List<ActiveChatTabUi> = emptyList(),
     val availableModelIds: List<String> = emptyList(),
-    val orchestratorConfig: OrchestratorConfig = OrchestratorConfig()
+    val orchestratorConfig: OrchestratorConfig = OrchestratorConfig(),
+    val pendingShare: PendingSharePayload? = null,
+    val appUpdate: AppUpdateUiState = AppUpdateUiState()
 ) {
     val activeProfile: ConnectionProfile?
         get() = preferences?.activeProfile

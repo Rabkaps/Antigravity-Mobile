@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hambalapps.agymobile.BuildConfig
 import com.hambalapps.agymobile.data.acp.AcpAuthMethod
 import com.hambalapps.agymobile.data.acp.AcpClientEvent
 import com.hambalapps.agymobile.data.acp.AcpConfigOption
@@ -26,16 +27,20 @@ import com.hambalapps.agymobile.data.acp.PtyWebSocketClient
 import com.hambalapps.agymobile.data.engine.AgentForegroundService
 import com.hambalapps.agymobile.data.engine.AgentPrompts
 import com.hambalapps.agymobile.data.engine.AndroidTtsManager
+import com.hambalapps.agymobile.data.engine.AppUpdater
 import com.hambalapps.agymobile.data.engine.ArtemisAccessibilityService
 import com.hambalapps.agymobile.data.engine.ArtemisMcpHandler
+import com.hambalapps.agymobile.data.engine.ArtemisQuickSettingsTileService
 import com.hambalapps.agymobile.data.engine.FastOverlayCommand
 import com.hambalapps.agymobile.data.engine.HudMemoryStore
+import com.hambalapps.agymobile.data.engine.InstallLaunchResult
 import com.hambalapps.agymobile.data.engine.LocalAcpClient
 import com.hambalapps.agymobile.data.engine.OverlayControlBus
 import com.hambalapps.agymobile.data.engine.OverlayHudPhase
 import com.hambalapps.agymobile.data.engine.OverlayUserCommand
 import com.hambalapps.agymobile.data.engine.PluginHooksReviewRequiredException
 import com.hambalapps.agymobile.data.engine.PluginMarketplaceManager
+import com.hambalapps.agymobile.data.engine.UpdateCheckResult
 import com.hambalapps.agymobile.data.engine.computeFrameFingerprint
 import com.hambalapps.agymobile.data.engine.computeUiTreeSignature
 import com.hambalapps.agymobile.data.engine.formatCompactUiTreeForPrompt
@@ -165,6 +170,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var hudLastUsedMs: Long = 0L
     private val hudResponseBuffer = StringBuilder()
     private val liveSessions = ConcurrentHashMap<String, LiveChatSession>()
+    private var hasRunLaunchUpdateCheck = false
+    private var updateDownloadJob: Job? = null
 
     private val terminalTaskStatuses = setOf("completed", "failed", "error", "cancelled", "done")
 
@@ -259,6 +266,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            var lastTileVisible: Boolean? = null
+            var lastTilePaused: Boolean? = null
             OverlayControlBus.state.collect { hud ->
                 _uiState.update {
                     it.copy(
@@ -267,6 +276,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         overlayHudCaption = hud.caption,
                         overlayAnnotationCount = hud.annotations.size
                     )
+                }
+                if (lastTileVisible != hud.visible || lastTilePaused != hud.isPausedByUser) {
+                    lastTileVisible = hud.visible
+                    lastTilePaused = hud.isPausedByUser
+                    ArtemisQuickSettingsTileService.requestTileSync(getApplication())
                 }
             }
         }
@@ -465,6 +479,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (key != lastConnectedProfileKey) {
                     lastConnectedProfileKey = key
                     connectToProfile(profile)
+                }
+
+                if (!hasRunLaunchUpdateCheck) {
+                    hasRunLaunchUpdateCheck = true
+                    val elapsed = System.currentTimeMillis() - prefs.lastUpdateCheckMs
+                    if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+                        checkForAppUpdate(manual = false)
+                    }
                 }
             }
         }
@@ -4672,11 +4694,289 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // =========================================================================
+    // Share Menu Target Picker
+    // =========================================================================
+
+    fun receiveSharedContent(payload: PendingSharePayload) {
+        if (!payload.hasContent) return
+        _uiState.update { it.copy(pendingShare = payload) }
+    }
+
+    fun dismissPendingShare() {
+        _uiState.update { it.copy(pendingShare = null) }
+    }
+
+    fun applyShareToCurrentChat() {
+        val payload = _uiState.value.pendingShare ?: return
+        _uiState.update { it.copy(pendingShare = null) }
+        applySharedPayloadToComposer(payload)
+    }
+
+    fun applyShareToNewChat() {
+        val payload = _uiState.value.pendingShare ?: return
+        _uiState.update { it.copy(pendingShare = null) }
+        startFreshChat()
+        applySharedPayloadToComposer(payload)
+    }
+
+    fun applyShareToLiveSession(sessionId: String) {
+        val payload = _uiState.value.pendingShare ?: return
+        _uiState.update { it.copy(pendingShare = null) }
+        switchToLiveSession(sessionId)
+        applySharedPayloadToComposer(payload)
+    }
+
+    fun applyShareToSavedSession(sessionId: String) {
+        val payload = _uiState.value.pendingShare ?: return
+        _uiState.update { it.copy(pendingShare = null) }
+        loadSavedSession(sessionId)
+        applySharedPayloadToComposer(payload)
+    }
+
+    private fun applySharedPayloadToComposer(payload: PendingSharePayload) {
+        val sharedText = buildString {
+            val cleanSubject = payload.subject.trim()
+            val cleanBody = payload.text.trim()
+            if (cleanSubject.isNotEmpty() && !cleanBody.contains(cleanSubject, ignoreCase = true)) {
+                append(cleanSubject)
+                if (cleanBody.isNotEmpty()) append("\n")
+            }
+            if (cleanBody.isNotEmpty()) {
+                append(cleanBody)
+            }
+        }.trim()
+
+        if (sharedText.isNotEmpty()) {
+            _uiState.update { state ->
+                val merged = if (state.composerText.isBlank()) {
+                    sharedText
+                } else {
+                    "${state.composerText.trimEnd()}\n$sharedText"
+                }
+                state.copy(composerText = merged)
+            }
+        }
+        if (payload.attachments.isNotEmpty()) {
+            addAttachments(payload.attachments)
+        }
+    }
+
+    // =========================================================================
+    // Built-In App Updater (GitHub Releases)
+    // =========================================================================
+
+    fun setIncludePrereleaseUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setIncludePrereleaseUpdates(enabled)
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (_uiState.value.appUpdate.availableRelease == null) return
+        _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showDialog = true, errorMessage = null)) }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showDialog = false)) }
+    }
+
+    fun skipAppUpdateVersion(tag: String) {
+        viewModelScope.launch {
+            settingsRepo.setSkippedUpdateTag(tag)
+        }
+        _uiState.update {
+            it.copy(
+                appUpdate = it.appUpdate.copy(
+                    showDialog = false,
+                    statusMessage = "Skipped $tag"
+                )
+            )
+        }
+    }
+
+    fun checkForAppUpdate(manual: Boolean) {
+        if (_uiState.value.appUpdate.isChecking) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isChecking = true,
+                        errorMessage = null,
+                        statusMessage = if (manual) "Checking for updates…" else it.appUpdate.statusMessage
+                    )
+                )
+            }
+            val prefs = _uiState.value.preferences ?: settingsRepo.preferencesFlow.first()
+            val result = AppUpdater.checkForUpdate(
+                currentVersion = BuildConfig.VERSION_NAME,
+                includePrereleases = prefs.includePrereleaseUpdates
+            )
+            val now = System.currentTimeMillis()
+            if (result !is UpdateCheckResult.Error) {
+                settingsRepo.setLastUpdateCheckMs(now)
+            }
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val release = result.release
+                    val shouldOpenDialog = manual || release.tagName != prefs.skippedUpdateTag
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isChecking = false,
+                                availableRelease = release,
+                                showDialog = shouldOpenDialog,
+                                downloadProgress = null,
+                                downloadedApkPath = null,
+                                needsInstallPermission = false,
+                                statusMessage = "Update available: ${release.tagName}",
+                                errorMessage = null
+                            )
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isChecking = false,
+                                availableRelease = null,
+                                showDialog = false,
+                                statusMessage = if (manual) "You're up to date (v${result.currentVersion})" else null,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isChecking = false,
+                                statusMessage = if (manual) result.message else it.appUpdate.statusMessage,
+                                errorMessage = if (manual) result.message else null
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate() {
+        val release = _uiState.value.appUpdate.availableRelease ?: return
+        if (updateDownloadJob?.isActive == true) return
+        val existingPath = _uiState.value.appUpdate.downloadedApkPath
+        if (!existingPath.isNullOrBlank()) {
+            val file = java.io.File(existingPath)
+            if (file.exists()) {
+                launchInstallerForFile(file)
+                return
+            }
+        }
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        downloadProgress = 0f,
+                        errorMessage = null,
+                        needsInstallPermission = false,
+                        statusMessage = "Downloading ${release.tagName}…"
+                    )
+                )
+            }
+            try {
+                val apkFile = AppUpdater.downloadApk(
+                    context = getApplication(),
+                    release = release,
+                    onProgress = { progress ->
+                        _uiState.update {
+                            it.copy(appUpdate = it.appUpdate.copy(downloadProgress = progress))
+                        }
+                    }
+                )
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            downloadProgress = null,
+                            downloadedApkPath = apkFile.absolutePath,
+                            statusMessage = "Ready to install ${release.tagName}"
+                        )
+                    )
+                }
+                launchInstallerForFile(apkFile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            downloadProgress = null,
+                            errorMessage = e.message ?: "Download failed",
+                            statusMessage = "Download failed"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryInstallDownloadedApk() {
+        val path = _uiState.value.appUpdate.downloadedApkPath ?: return
+        val file = java.io.File(path)
+        if (file.exists()) {
+            launchInstallerForFile(file)
+        } else {
+            _uiState.update {
+                it.copy(appUpdate = it.appUpdate.copy(downloadedApkPath = null))
+            }
+            downloadAndInstallAppUpdate()
+        }
+    }
+
+    private fun launchInstallerForFile(apkFile: java.io.File) {
+        when (val result = AppUpdater.launchApkInstaller(getApplication(), apkFile)) {
+            InstallLaunchResult.Launched -> {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            needsInstallPermission = false,
+                            errorMessage = null
+                        )
+                    )
+                }
+            }
+            is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            needsInstallPermission = true,
+                            errorMessage = "Allow \"Install unknown apps\" for Antigravity, then tap Install Now."
+                        )
+                    )
+                }
+                runCatching {
+                    getApplication<Application>().startActivity(result.settingsIntent)
+                }
+            }
+            is InstallLaunchResult.Error -> {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            errorMessage = result.message
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         btwJob?.cancel()
         hudJob?.cancel()
         sessionCreateJob?.cancel()
+        updateDownloadJob?.cancel()
         clearAllLiveSessions(sendCancel = false)
         AgentForegroundService.clearAttention(getApplication())
         AgentForegroundService.stop(getApplication())
