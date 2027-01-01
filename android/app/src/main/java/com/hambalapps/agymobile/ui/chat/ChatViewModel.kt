@@ -171,6 +171,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val hudResponseBuffer = StringBuilder()
     private val liveSessions = ConcurrentHashMap<String, LiveChatSession>()
     private var hasRunLaunchUpdateCheck = false
+    private var hasCheckedWhatsNewOnLaunch = false
     private var updateDownloadJob: Job? = null
 
     private val terminalTaskStatuses = setOf("completed", "failed", "error", "cancelled", "done")
@@ -479,6 +480,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (key != lastConnectedProfileKey) {
                     lastConnectedProfileKey = key
                     connectToProfile(profile)
+                }
+
+                if (!hasCheckedWhatsNewOnLaunch) {
+                    hasCheckedWhatsNewOnLaunch = true
+                    if (prefs.hasSeenWelcomeNotice &&
+                        prefs.lastSeenWhatsNewVersion != BuildConfig.VERSION_NAME &&
+                        _uiState.value.activeSheet == ActiveSheet.NONE
+                    ) {
+                        _uiState.update { it.copy(activeSheet = ActiveSheet.WHATS_NEW) }
+                    }
                 }
 
                 if (!hasRunLaunchUpdateCheck) {
@@ -3332,7 +3343,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissWelcomeNotice() {
-        viewModelScope.launch { settingsRepo.setHasSeenWelcomeNotice(true) }
+        viewModelScope.launch {
+            settingsRepo.setHasSeenWelcomeNotice(true)
+            settingsRepo.setLastSeenWhatsNewVersion(BuildConfig.VERSION_NAME)
+        }
+    }
+
+    fun openWhatsNew() {
+        _uiState.update { it.copy(activeSheet = ActiveSheet.WHATS_NEW) }
+    }
+
+    fun dismissWhatsNew() {
+        _uiState.update {
+            if (it.activeSheet == ActiveSheet.WHATS_NEW) it.copy(activeSheet = ActiveSheet.NONE) else it
+        }
+        viewModelScope.launch {
+            settingsRepo.setLastSeenWhatsNewVersion(BuildConfig.VERSION_NAME)
+        }
     }
 
     fun clearAppMemory(packageName: String) {

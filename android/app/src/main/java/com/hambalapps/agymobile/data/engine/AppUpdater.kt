@@ -44,21 +44,21 @@ sealed interface InstallLaunchResult {
 
 @Serializable
 private data class GitHubReleaseDto(
-    @SerialName("tag_name") val tagName: String = "",
-    val name: String = "",
-    val body: String = "",
+    @SerialName("tag_name") val tagName: String? = null,
+    val name: String? = null,
+    val body: String? = null,
     val draft: Boolean = false,
     val prerelease: Boolean = false,
-    @SerialName("published_at") val publishedAt: String = "",
-    @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("published_at") val publishedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String? = null,
     val assets: List<GitHubAssetDto> = emptyList()
 )
 
 @Serializable
 private data class GitHubAssetDto(
-    val name: String = "",
+    val name: String? = null,
     val size: Long = 0L,
-    @SerialName("browser_download_url") val browserDownloadUrl: String = ""
+    @SerialName("browser_download_url") val browserDownloadUrl: String? = null
 )
 
 /**
@@ -70,7 +70,11 @@ object AppUpdater {
         "https://api.github.com/repos/Rabkaps/Antigravity-Mobile/releases?per_page=20"
     const val AUTO_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        isLenient = true
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -157,48 +161,63 @@ object AppUpdater {
                     return@withContext UpdateCheckResult.Error("Empty response from GitHub")
                 }
 
-                val releases = json.decodeFromString<List<GitHubReleaseDto>>(body)
-                val candidates = releases.filter { dto ->
-                    !dto.draft &&
-                        dto.tagName.isNotBlank() &&
-                        (includePrereleases || !dto.prerelease)
-                }.mapNotNull { dto ->
-                    val apkAsset = dto.assets.firstOrNull {
-                        it.name.startsWith("AgyMobile-", ignoreCase = true) &&
-                            it.name.endsWith(".apk", ignoreCase = true)
-                    } ?: dto.assets.firstOrNull {
-                        it.name.endsWith(".apk", ignoreCase = true)
-                    } ?: return@mapNotNull null
-
-                    if (apkAsset.browserDownloadUrl.isBlank()) return@mapNotNull null
-
-                    val normalizedVer = dto.tagName.trim().removePrefix("v").removePrefix("V")
-                    AppReleaseInfo(
-                        tagName = dto.tagName.trim(),
-                        versionName = normalizedVer,
-                        title = dto.name.ifBlank { dto.tagName.trim() },
-                        changelog = dto.body.trim(),
-                        isPrerelease = dto.prerelease,
-                        publishedAt = dto.publishedAt,
-                        htmlUrl = dto.htmlUrl,
-                        apkDownloadUrl = apkAsset.browserDownloadUrl,
-                        apkFileName = apkAsset.name,
-                        apkSizeBytes = apkAsset.size
-                    )
-                }
-
-                val latest = candidates.maxWithOrNull { a, b ->
-                    compareVersions(a.tagName, b.tagName)
-                }
-
-                if (latest != null && compareVersions(latest.tagName, currentVersion) > 0) {
-                    UpdateCheckResult.UpdateAvailable(latest)
-                } else {
-                    UpdateCheckResult.UpToDate(currentVersion)
-                }
+                parseReleasesResponse(
+                    body = body,
+                    currentVersion = currentVersion,
+                    includePrereleases = includePrereleases
+                )
             }
         } catch (e: Exception) {
             UpdateCheckResult.Error(e.message ?: "Unable to check for updates")
+        }
+    }
+
+    internal fun parseReleasesResponse(
+        body: String,
+        currentVersion: String,
+        includePrereleases: Boolean
+    ): UpdateCheckResult {
+        val releases = json.decodeFromString<List<GitHubReleaseDto>>(body)
+        val candidates = releases.filter { dto ->
+            !dto.draft &&
+                !dto.tagName.isNullOrBlank() &&
+                (includePrereleases || !dto.prerelease)
+        }.mapNotNull { dto ->
+            val tag = dto.tagName.orEmpty().trim()
+            val apkAsset = dto.assets.firstOrNull { asset ->
+                val assetName = asset.name.orEmpty()
+                assetName.startsWith("AgyMobile-", ignoreCase = true) &&
+                    assetName.endsWith(".apk", ignoreCase = true)
+            } ?: dto.assets.firstOrNull { asset ->
+                asset.name.orEmpty().endsWith(".apk", ignoreCase = true)
+            } ?: return@mapNotNull null
+
+            val downloadUrl = apkAsset.browserDownloadUrl.orEmpty()
+            if (downloadUrl.isBlank()) return@mapNotNull null
+
+            val normalizedVer = tag.removePrefix("v").removePrefix("V")
+            AppReleaseInfo(
+                tagName = tag,
+                versionName = normalizedVer,
+                title = dto.name?.takeIf { it.isNotBlank() } ?: tag,
+                changelog = dto.body?.trim().orEmpty(),
+                isPrerelease = dto.prerelease,
+                publishedAt = dto.publishedAt.orEmpty(),
+                htmlUrl = dto.htmlUrl.orEmpty(),
+                apkDownloadUrl = downloadUrl,
+                apkFileName = apkAsset.name.orEmpty().ifBlank { "AgyMobile-$normalizedVer.apk" },
+                apkSizeBytes = apkAsset.size
+            )
+        }
+
+        val latest = candidates.maxWithOrNull { a, b ->
+            compareVersions(a.tagName, b.tagName)
+        }
+
+        return if (latest != null && compareVersions(latest.tagName, currentVersion) > 0) {
+            UpdateCheckResult.UpdateAvailable(latest)
+        } else {
+            UpdateCheckResult.UpToDate(currentVersion)
         }
     }
 

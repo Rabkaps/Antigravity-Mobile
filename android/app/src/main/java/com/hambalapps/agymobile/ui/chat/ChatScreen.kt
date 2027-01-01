@@ -137,6 +137,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.hambalapps.agymobile.BuildConfig
 import com.hambalapps.agymobile.ui.components.AntigravityHeroEmblem
 import com.hambalapps.agymobile.ui.components.AntigravityStarfieldBackground
 import com.hambalapps.agymobile.ui.components.BridgeConnectionState
@@ -162,6 +163,7 @@ import com.hambalapps.agymobile.ui.sheets.ShareTargetSheet
 import com.hambalapps.agymobile.ui.sheets.TasksDrawerContent
 import com.hambalapps.agymobile.ui.sheets.TerminalSheet
 import com.hambalapps.agymobile.ui.sheets.UpdateDialog
+import com.hambalapps.agymobile.ui.sheets.WhatsNewSheet
 import com.hambalapps.agymobile.ui.theme.LocalReducedMotion
 import com.hambalapps.agymobile.ui.theme.M3ExpressiveMotion
 import com.hambalapps.agymobile.ui.theme.M3ExpressiveShape
@@ -839,6 +841,7 @@ fun ChatScreen(
             onCheckForUpdates = { viewModel.checkForAppUpdate(manual = true) },
             onOpenUpdateDialog = viewModel::openUpdateDialog,
             onToggleIncludePrereleases = viewModel::setIncludePrereleaseUpdates,
+            onOpenWhatsNew = viewModel::openWhatsNew,
             onOpenAbout = { viewModel.openSheet(ActiveSheet.ABOUT) },
             isDesktop = isDesktopDialogs,
             onDismiss = viewModel::closeSheet
@@ -892,8 +895,14 @@ fun ChatScreen(
             onCheckForUpdates = { viewModel.checkForAppUpdate(manual = true) },
             updateStatusText = state.appUpdate.statusMessage,
             isCheckingUpdate = state.appUpdate.isChecking,
+            onOpenWhatsNew = viewModel::openWhatsNew,
             isDesktop = isDesktopDialogs,
             onDismiss = viewModel::closeSheet
+        )
+        ActiveSheet.WHATS_NEW -> WhatsNewSheet(
+            currentVersion = BuildConfig.VERSION_NAME,
+            isDesktop = isDesktopDialogs,
+            onDismiss = viewModel::dismissWhatsNew
         )
         ActiveSheet.NONE -> Unit
     }

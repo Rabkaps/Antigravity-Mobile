@@ -84,6 +84,7 @@ fun ConnectionSettingsSheet(
     onCheckForUpdates: () -> Unit = {},
     onOpenUpdateDialog: () -> Unit = {},
     onToggleIncludePrereleases: (Boolean) -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     isDesktop: Boolean = false,
     onDismiss: () -> Unit
@@ -699,6 +700,16 @@ fun ConnectionSettingsSheet(
                                 shape = M3ExpressiveShape.Full
                             ) {
                                 Text("View Update")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onOpenWhatsNew,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 44.dp),
+                                shape = M3ExpressiveShape.Full
+                            ) {
+                                Text("What's New")
                             }
                         }
                     }

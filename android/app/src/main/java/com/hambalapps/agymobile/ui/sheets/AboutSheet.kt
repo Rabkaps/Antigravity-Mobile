@@ -64,6 +64,7 @@ fun AboutSheet(
     onCheckForUpdates: () -> Unit = {},
     updateStatusText: String? = null,
     isCheckingUpdate: Boolean = false,
+    onOpenWhatsNew: () -> Unit = {},
     isDesktop: Boolean = false,
     onDismiss: () -> Unit
 ) {
@@ -200,22 +201,43 @@ fun AboutSheet(
                         textAlign = TextAlign.Center
                     )
 
-                    FilledTonalButton(
-                        onClick = onCheckForUpdates,
-                        enabled = !isCheckingUpdate,
-                        shape = M3ExpressiveShape.Full,
-                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isCheckingUpdate) "Checking…" else "Check for Updates",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(start = 6.dp)
-                        )
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = !isCheckingUpdate,
+                            shape = M3ExpressiveShape.Full,
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isCheckingUpdate) "Checking…" else "Check for Updates",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenWhatsNew,
+                            shape = M3ExpressiveShape.Full,
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NewReleases,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "What's New",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
                     }
                     if (!updateStatusText.isNullOrBlank()) {
                         Text(

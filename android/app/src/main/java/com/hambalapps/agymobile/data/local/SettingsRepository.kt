@@ -88,7 +88,8 @@ data class AppPreferences(
     val hasSeenWelcomeNotice: Boolean = false,
     val includePrereleaseUpdates: Boolean = BuildConfig.VERSION_NAME.contains("-"),
     val lastUpdateCheckMs: Long = 0L,
-    val skippedUpdateTag: String = ""
+    val skippedUpdateTag: String = "",
+    val lastSeenWhatsNewVersion: String = ""
 ) {
     val activeProfile: ConnectionProfile
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
@@ -133,6 +134,7 @@ class SettingsRepository(private val context: Context) {
         val INCLUDE_PRERELEASE_UPDATES = booleanPreferencesKey("include_prerelease_updates")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
+        val LAST_SEEN_WHATS_NEW_VERSION = stringPreferencesKey("last_seen_whats_new_version")
     }
 
     private val standaloneDefaultCwd = "${context.filesDir.absolutePath}/engine/home"
@@ -213,7 +215,8 @@ class SettingsRepository(private val context: Context) {
             includePrereleaseUpdates = prefs[Keys.INCLUDE_PRERELEASE_UPDATES]
                 ?: BuildConfig.VERSION_NAME.contains("-"),
             lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
-            skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG] ?: ""
+            skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG] ?: "",
+            lastSeenWhatsNewVersion = prefs[Keys.LAST_SEEN_WHATS_NEW_VERSION] ?: ""
         )
     }
 
@@ -414,5 +417,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSkippedUpdateTag(tag: String) {
         context.dataStore.edit { prefs -> prefs[Keys.SKIPPED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun setLastSeenWhatsNewVersion(version: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.LAST_SEEN_WHATS_NEW_VERSION] = version.trim() }
     }
 }

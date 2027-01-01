@@ -110,7 +110,8 @@ enum class ActiveSheet {
     TERMINAL,
     SETTINGS,
     OVERLAY_HUD,
-    ABOUT
+    ABOUT,
+    WHATS_NEW
 }
 
 enum class RightDrawerTab {

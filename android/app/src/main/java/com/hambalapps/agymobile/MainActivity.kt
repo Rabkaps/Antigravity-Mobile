@@ -355,27 +355,39 @@ class MainActivity : ComponentActivity() {
             val incomingShare = pendingShareIntent.value
             LaunchedEffect(incomingShare, chatViewModel) {
                 if (incomingShare != null) {
+                    val capturedShare = incomingShare
                     pendingShareIntent.value = null
                     intent?.action = Intent.ACTION_MAIN
-                    val sharedText = incomingShare.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
-                    val sharedSubject = incomingShare.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-                    val streamUris = extractShareUris(incomingShare)
-                    val stagedAttachments = if (streamUris.isNotEmpty()) {
-                        buildAttachmentsFromUris(
-                            uris = streamUris,
-                            forceImage = incomingShare.type?.startsWith("image/") == true,
-                            stagingRoot = File(chatViewModel.engineManager.homeDir, ".agy-attachments")
+                    coroutineScope.launch {
+                        val sharedText = capturedShare.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: extractShareTextFromClipData(capturedShare)
+                        val sharedSubject = capturedShare.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+                        val streamUris = extractShareUris(capturedShare)
+                        val stagedAttachments = if (streamUris.isNotEmpty()) {
+                            buildAttachmentsFromUris(
+                                uris = streamUris,
+                                forceImage = capturedShare.type?.startsWith("image/") == true,
+                                stagingRoot = File(chatViewModel.engineManager.homeDir, ".agy-attachments")
+                            )
+                        } else {
+                            emptyList()
+                        }
+                        if (streamUris.isNotEmpty() && stagedAttachments.isEmpty() && sharedText.isBlank()) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Could not read shared file(s)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        val payload = PendingSharePayload(
+                            text = sharedText,
+                            subject = sharedSubject,
+                            attachments = stagedAttachments
                         )
-                    } else {
-                        emptyList()
-                    }
-                    val payload = PendingSharePayload(
-                        text = sharedText,
-                        subject = sharedSubject,
-                        attachments = stagedAttachments
-                    )
-                    if (payload.hasContent) {
-                        chatViewModel.receiveSharedContent(payload)
+                        if (payload.hasContent) {
+                            chatViewModel.receiveSharedContent(payload)
+                        }
                     }
                 }
             }
@@ -522,13 +534,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun queryDisplayName(uri: Uri): String? {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) return c.getString(idx)
+        val queried = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else null
             }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/')
+        }.getOrNull()
+        return queried?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')
     }
 
     private fun guessMimeType(name: String): String {
@@ -622,6 +636,18 @@ class MainActivity : ComponentActivity() {
         return candidate?.takeIf { File(it).isDirectory }
     }
 
+    private fun extractShareTextFromClipData(intent: Intent): String {
+        val clip = intent.clipData ?: return ""
+        val parts = mutableListOf<String>()
+        for (i in 0 until clip.itemCount) {
+            val item = clip.getItemAt(i) ?: continue
+            if (item.uri == null && !item.text.isNullOrBlank()) {
+                parts.add(item.coerceToText(this).toString())
+            }
+        }
+        return parts.joinToString("\n")
+    }
+
     private fun extractShareUris(intent: Intent): List<Uri> {
         val uris = mutableListOf<Uri>()
         when (intent.action) {
@@ -632,6 +658,17 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND_MULTIPLE -> {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                     ?.let { uris.addAll(it) }
+            }
+        }
+        intent.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        }
+        intent.data?.let { dataUri ->
+            val scheme = dataUri.scheme?.lowercase()
+            if (scheme == "content" || scheme == "file") {
+                uris.add(dataUri)
             }
         }
         return uris.distinct()
